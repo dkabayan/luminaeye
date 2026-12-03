@@ -252,6 +252,8 @@ export const DEFAULT_APP_STATE: AppSettingsState = {
     strictMode: false,
     soundEnabled: true,
     ruleLabel: 'Aturan 20-20-20',
+    useCustomCatVideo: false,
+    customCatVideoName: null,
   },
   focusConfig: {
     enabledOnApp: false,

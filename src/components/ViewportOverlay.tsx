@@ -16,6 +16,8 @@ interface ViewportOverlayProps {
   breakSecondsLeft: number;
   breakTotalSeconds: number;
   strictMode: boolean;
+  soundEnabled: boolean;
+  customVideoUrl?: string | null;
   onCompleteBreak: () => void;
   onSkipBreak: () => void;
 }
@@ -31,6 +33,8 @@ export const ViewportOverlay: React.FC<ViewportOverlayProps> = ({
   breakSecondsLeft,
   breakTotalSeconds,
   strictMode,
+  soundEnabled,
+  customVideoUrl,
   onCompleteBreak,
   onSkipBreak,
 }) => {
@@ -174,7 +178,8 @@ export const ViewportOverlay: React.FC<ViewportOverlayProps> = ({
             secondsRemaining={breakSecondsLeft}
             totalSeconds={breakTotalSeconds}
             strictMode={strictMode}
-            soundEnabled={true}
+            soundEnabled={soundEnabled}
+            customVideoUrl={customVideoUrl}
             onComplete={onCompleteBreak}
             onSkip={onSkipBreak}
           />

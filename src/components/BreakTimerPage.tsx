@@ -1,5 +1,5 @@
-import React from 'react';
-import { Play, Pause, RotateCcw, Coffee, Volume2, VolumeX, ShieldAlert, CheckCircle2, Sparkles, Heart } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { Play, Pause, RotateCcw, Coffee, Volume2, VolumeX, ShieldAlert, CheckCircle2, Sparkles, Heart, Upload, Film, Trash2 } from 'lucide-react';
 import { BreakSessionLog, BreakTimerConfig } from '../types/eyeCare';
 import { playGentleChime } from '../utils/colorMath';
 import { playCatSound } from './CatGatekeeper';
@@ -9,7 +9,10 @@ interface BreakTimerPageProps {
   secondsRemaining: number;
   isRunning: boolean;
   breakLogs: BreakSessionLog[];
+  customVideoUrl: string | null;
   onUpdateConfig: (patch: Partial<BreakTimerConfig>) => void;
+  onUploadCustomVideo: (file: File) => Promise<void>;
+  onResetCustomVideo: () => Promise<void>;
   onToggleRunning: () => void;
   onResetTimer: () => void;
   onTriggerBreakNow: () => void;
@@ -21,12 +24,37 @@ export const BreakTimerPage: React.FC<BreakTimerPageProps> = ({
   secondsRemaining,
   isRunning,
   breakLogs,
+  customVideoUrl,
   onUpdateConfig,
+  onUploadCustomVideo,
+  onResetCustomVideo,
   onToggleRunning,
   onResetTimer,
   onTriggerBreakNow,
   onLogManualBreak,
 }) => {
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [videoUploading, setVideoUploading] = useState(false);
+  const [videoError, setVideoError] = useState<string | null>(null);
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('video/')) {
+      setVideoError('Format file harus berupa video (MP4, WebM, MOV, dll).');
+      return;
+    }
+    setVideoError(null);
+    setVideoUploading(true);
+    try {
+      await onUploadCustomVideo(file);
+    } catch {
+      setVideoError('Gagal menyimpan video custom. Coba pilih file lain.');
+    } finally {
+      setVideoUploading(false);
+    }
+  };
   const totalWorkSeconds = config.workMinutes * 60;
   const progressPct =
     totalWorkSeconds > 0
@@ -267,6 +295,115 @@ export const BreakTimerPage: React.FC<BreakTimerPageProps> = ({
           </div>
         </section>
       </div>
+
+      {/* Custom Break Video Card */}
+      <section className="rounded-xl border border-slate-200 bg-white p-6">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="font-display text-base font-semibold text-slate-900">
+              Video Karakter Break Time (Custom)
+            </h2>
+            <p className="mt-1 text-xs text-slate-500">
+              Ganti animasi kucing bawaan saat waktu istirahat dengan video pilihan Anda sendiri (MP4, WebM, MOV).
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="video/*"
+              onChange={handleFileChange}
+              className="hidden"
+            />
+            <button
+              type="button"
+              disabled={videoUploading}
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              {videoUploading
+                ? 'Menyimpan...'
+                : customVideoUrl
+                  ? 'Ganti Video'
+                  : 'Upload Video'}
+            </button>
+
+            {customVideoUrl && (
+              <>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={Boolean(config.useCustomCatVideo)}
+                  onClick={() =>
+                    onUpdateConfig({ useCustomCatVideo: !config.useCustomCatVideo })
+                  }
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    config.useCustomCatVideo
+                      ? 'border-sky-200 bg-sky-50 text-sky-800'
+                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <Film className="h-3.5 w-3.5" />
+                  {config.useCustomCatVideo ? 'Video Custom Aktif' : 'Gunakan Kucing Default'}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setVideoError(null);
+                    void onResetCustomVideo();
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-medium text-rose-700 hover:bg-rose-100 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Reset ke Kucing Default
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+
+        {videoError && (
+          <p className="mt-3 text-xs font-medium text-rose-600">{videoError}</p>
+        )}
+
+        <div className="mt-4 flex flex-col gap-4 rounded-xl border border-slate-100 bg-slate-50/70 p-4 sm:flex-row sm:items-center">
+          {customVideoUrl ? (
+            <>
+              <video
+                src={customVideoUrl}
+                muted
+                loop
+                autoPlay
+                playsInline
+                className="h-24 w-40 rounded-lg border border-slate-200 bg-slate-900 object-contain shrink-0"
+              />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium text-slate-900">
+                  {config.customCatVideoName || 'Video Custom Break Time'}
+                </p>
+                <p className="mt-1 text-xs text-slate-500">
+                  Status:{' '}
+                  <span className={config.useCustomCatVideo ? 'font-medium text-sky-700' : 'text-slate-600'}>
+                    {config.useCustomCatVideo
+                      ? 'Aktif menggantikan animasi kucing saat break time'
+                      : 'Tersimpan (saat ini masih menggunakan kucing default)'}
+                  </span>
+                </p>
+              </div>
+            </>
+          ) : (
+            <div className="flex items-center gap-3 text-xs text-slate-500">
+              <Film className="h-4 w-4 text-slate-400 shrink-0" />
+              <span>
+                Belum ada video custom. Saat ini menggunakan animasi kucing bawaan (Cat Gatekeeper).
+              </span>
+            </div>
+          )}
+        </div>
+      </section>
 
       {/* Today's Break History Log */}
       <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">

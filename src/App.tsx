@@ -22,6 +22,11 @@ import {
 } from './types/eyeCare';
 import { DEFAULT_APP_STATE, FILTER_PRESETS } from './data/defaults';
 import { computeCircadianValues, playGentleChime } from './utils/colorMath';
+import {
+  clearCustomBreakVideo,
+  loadCustomBreakVideoUrl,
+  saveCustomBreakVideo,
+} from './utils/customVideoStorage';
 import { ViewportOverlay } from './components/ViewportOverlay';
 import { OverviewPage } from './components/OverviewPage';
 import { BlueLightPage } from './components/BlueLightPage';
@@ -88,6 +93,7 @@ export default function App() {
   const [isTimerRunning, setIsTimerRunning] = useState<boolean>(state.breakConfig.enabled);
   const [isBreakActive, setIsBreakActive] = useState<boolean>(false);
   const [breakSecondsLeft, setBreakSecondsLeft] = useState<number>(state.breakConfig.breakSeconds);
+  const [customBreakVideoUrl, setCustomBreakVideoUrl] = useState<string | null>(null);
 
   // Live session tracking & system clock
   const [liveSessionSeconds, setLiveSessionSeconds] = useState<number>(0);
@@ -165,6 +171,60 @@ export default function App() {
       window.removeEventListener('beforeunload', handleUnload);
       handleUnload();
     };
+  }, []);
+
+  // Load custom break video from IndexedDB on mount
+  useEffect(() => {
+    let active = true;
+    let currentUrl: string | null = null;
+    loadCustomBreakVideoUrl()
+      .then((url) => {
+        if (!active) {
+          if (url) URL.revokeObjectURL(url);
+          return;
+        }
+        currentUrl = url;
+        setCustomBreakVideoUrl(url);
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+      if (currentUrl) URL.revokeObjectURL(currentUrl);
+    };
+  }, []);
+
+  const handleUploadCustomVideo = useCallback(async (file: File) => {
+    await saveCustomBreakVideo(file);
+    const nextUrl = await loadCustomBreakVideoUrl();
+    setCustomBreakVideoUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return nextUrl;
+    });
+    setState((prev) => ({
+      ...prev,
+      breakConfig: {
+        ...prev.breakConfig,
+        useCustomCatVideo: true,
+        customCatVideoName: file.name,
+      },
+    }));
+  }, []);
+
+  const handleResetCustomVideo = useCallback(async () => {
+    await clearCustomBreakVideo();
+    setCustomBreakVideoUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
+    setState((prev) => ({
+      ...prev,
+      breakConfig: {
+        ...prev.breakConfig,
+        useCustomCatVideo: false,
+        customCatVideoName: null,
+      },
+    }));
   }, []);
 
   // Expand to full physical monitor when Cat Gatekeeper break timer triggers
@@ -501,6 +561,8 @@ export default function App() {
         breakSecondsLeft={breakSecondsLeft}
         breakTotalSeconds={state.breakConfig.breakSeconds}
         strictMode={state.breakConfig.strictMode}
+        soundEnabled={state.breakConfig.soundEnabled}
+        customVideoUrl={state.breakConfig.useCustomCatVideo ? customBreakVideoUrl : null}
         onCompleteBreak={handleCompleteBreak}
         onSkipBreak={handleSkipBreak}
       />
@@ -709,7 +771,10 @@ export default function App() {
                 secondsRemaining={secondsUntilBreak}
                 isRunning={isTimerRunning}
                 breakLogs={state.breakLogs}
+                customVideoUrl={customBreakVideoUrl}
                 onUpdateConfig={handleUpdateBreakConfig}
+                onUploadCustomVideo={handleUploadCustomVideo}
+                onResetCustomVideo={handleResetCustomVideo}
                 onToggleRunning={() => {
                   setIsTimerRunning((running) => {
                     const next = !running;

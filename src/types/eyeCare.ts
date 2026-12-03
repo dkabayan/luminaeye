@@ -55,6 +55,8 @@ export interface BreakTimerConfig {
   strictMode: boolean; // if true, hides quick skip for first 5s
   soundEnabled: boolean;
   ruleLabel: string; // e.g., "Aturan 20-20-20"
+  useCustomCatVideo?: boolean;
+  customCatVideoName?: string | null;
 }
 
 export interface BreakSessionLog {

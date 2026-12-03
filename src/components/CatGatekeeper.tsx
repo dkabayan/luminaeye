@@ -6,6 +6,7 @@ interface CatGatekeeperProps {
   totalSeconds: number;
   strictMode: boolean;
   soundEnabled: boolean;
+  customVideoUrl?: string | null;
   onComplete: () => void;
   onSkip: () => void;
   interactivePreview?: boolean;
@@ -68,6 +69,7 @@ export const CatGatekeeper: React.FC<CatGatekeeperProps> = ({
   totalSeconds,
   strictMode,
   soundEnabled,
+  customVideoUrl = null,
   onComplete,
   onSkip,
   interactivePreview = false,
@@ -78,7 +80,10 @@ export const CatGatekeeper: React.FC<CatGatekeeperProps> = ({
   const [longPressProgress, setLongPressProgress] = useState(0);
   const [videoPhase, setVideoPhase] = useState<'entry' | 'sleep'>('entry');
   const [useFallbackSvg, setUseFallbackSvg] = useState(false);
+  const [customVideoFailed, setCustomVideoFailed] = useState(false);
   const [isBlinking, setIsBlinking] = useState(false);
+
+  const isUsingCustomVideo = Boolean(customVideoUrl) && !customVideoFailed;
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const longPressTimerRef = useRef<number | null>(null);
@@ -89,7 +94,11 @@ export const CatGatekeeper: React.FC<CatGatekeeperProps> = ({
     totalSeconds > 0 ? ((totalSeconds - secondsRemaining) / totalSeconds) * 100 : 100;
 
   useEffect(() => {
-    if (soundEnabled) {
+    setCustomVideoFailed(false);
+  }, [customVideoUrl]);
+
+  useEffect(() => {
+    if (soundEnabled && !isUsingCustomVideo) {
       playCatSound('meow');
     }
 
@@ -106,7 +115,7 @@ export const CatGatekeeper: React.FC<CatGatekeeperProps> = ({
       window.clearInterval(blinkInterval);
       window.clearInterval(thoughtInterval);
     };
-  }, [soundEnabled]);
+  }, [soundEnabled, isUsingCustomVideo]);
 
   const handlePetCat = (e: React.MouseEvent) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -115,7 +124,7 @@ export const CatGatekeeper: React.FC<CatGatekeeperProps> = ({
 
     setPetCount((c) => c + 1);
     setHearts((prev) => [...prev, { id: Date.now() + Math.random(), x, y }].slice(-6));
-    if (soundEnabled) {
+    if (soundEnabled && !isUsingCustomVideo) {
       playCatSound('purr');
     }
   };
@@ -156,8 +165,33 @@ export const CatGatekeeper: React.FC<CatGatekeeperProps> = ({
         : 'fixed inset-0 w-screen h-screen flex flex-col items-center justify-center bg-transparent'
         }`}
     >
-      {/* 1. Official Cat Gatekeeper Transparent WebM Video Overlay */}
-      {!useFallbackSvg ? (
+      {/* 1. Custom Uploaded Video OR Official Cat Gatekeeper Transparent WebM Video Overlay */}
+      {isUsingCustomVideo ? (
+        <div
+          onClick={handlePetCat}
+          className="relative flex items-center justify-center cursor-pointer max-w-full"
+        >
+          <video
+            src={customVideoUrl!}
+            autoPlay
+            loop
+            muted={!soundEnabled}
+            playsInline
+            onError={() => setCustomVideoFailed(true)}
+            className="max-h-[75vh] max-w-[90vw] w-auto object-contain pointer-events-auto rounded-2xl shadow-2xl"
+            style={{ background: 'transparent' }}
+          />
+          {hearts.map((h) => (
+            <div
+              key={h.id}
+              style={{ left: `${h.x}px`, top: `${h.y}px` }}
+              className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 animate-bounce text-pink-400 z-30"
+            >
+              <Heart className="w-8 h-8 fill-current drop-shadow-md" />
+            </div>
+          ))}
+        </div>
+      ) : !useFallbackSvg ? (
         <div
           onClick={handlePetCat}
           className="relative flex items-center justify-center cursor-pointer max-w-full"

@@ -6,6 +6,8 @@ use tauri::Manager;
 
 pub struct DesktopConfig {
     pub close_to_tray: Arc<AtomicBool>,
+    pub in_break: Arc<AtomicBool>,
+    pub was_visible_before_break: Arc<AtomicBool>,
 }
 
 #[tauri::command]
@@ -29,17 +31,55 @@ fn get_close_to_tray(state: tauri::State<'_, DesktopConfig>) -> bool {
 }
 
 #[tauri::command]
-fn set_break_fullscreen(app: tauri::AppHandle, active: bool) {
+fn set_break_fullscreen(
+    app: tauri::AppHandle,
+    active: bool,
+    state: tauri::State<'_, DesktopConfig>,
+) {
     if let Some(window) = app.get_webview_window("main") {
         if active {
+            if !state.in_break.swap(true, Ordering::SeqCst) {
+                let is_visible = window.is_visible().unwrap_or(true);
+                let is_minimized = window.is_minimized().unwrap_or(false);
+                state
+                    .was_visible_before_break
+                    .store(is_visible && !is_minimized, Ordering::SeqCst);
+            }
+            if !state.was_visible_before_break.load(Ordering::SeqCst) {
+                let _ = window.set_skip_taskbar(true);
+            }
             let _ = window.show();
             let _ = window.unminimize();
             let _ = window.set_always_on_top(true);
             let _ = window.set_fullscreen(true);
             let _ = window.set_focus();
-        } else {
+        } else if state.in_break.swap(false, Ordering::SeqCst) {
             let _ = window.set_fullscreen(false);
             let _ = window.set_always_on_top(false);
+            let _ = window.set_skip_taskbar(false);
+            if !state.was_visible_before_break.load(Ordering::SeqCst) {
+                let _ = window.hide();
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn ensure_autostart_flag() {
+    let output = std::process::Command::new("reg")
+        .args([
+            "query",
+            "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+            "/v",
+            "LuminaEye",
+        ])
+        .output();
+    if let Ok(out) = output {
+        if out.status.success() {
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            if !stdout.contains("--autostart") {
+                let _ = set_launch_on_startup(true);
+            }
         }
     }
 }
@@ -60,7 +100,7 @@ fn set_launch_on_startup(enabled: bool) -> Result<bool, String> {
                     "/t",
                     "REG_SZ",
                     "/d",
-                    &format!("\"{}\"", exe_path),
+                    &format!("\"{}\" --autostart", exe_path),
                     "/f",
                 ])
                 .status()
@@ -116,11 +156,15 @@ fn get_launch_on_startup() -> bool {
 pub fn run() {
     let desktop_config = DesktopConfig {
         close_to_tray: Arc::new(AtomicBool::new(true)),
+        in_break: Arc::new(AtomicBool::new(false)),
+        was_visible_before_break: Arc::new(AtomicBool::new(true)),
     };
+
+    let is_autostart = std::env::args().any(|arg| arg == "--autostart");
 
     tauri::Builder::default()
         .manage(desktop_config)
-        .setup(|app| {
+        .setup(move |app| {
             if cfg!(debug_assertions) {
                 app.handle().plugin(
                     tauri_plugin_log::Builder::default()
@@ -129,6 +173,18 @@ pub fn run() {
                 )?;
             }
             monitor_gamma::init_backup();
+
+            #[cfg(target_os = "windows")]
+            ensure_autostart_flag();
+
+            if let Some(window) = app.get_webview_window("main") {
+                if is_autostart {
+                    let _ = window.hide();
+                } else {
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
+            }
 
             // Setup System Tray
             let show_item = tauri::menu::MenuItem::with_id(
@@ -152,7 +208,10 @@ pub fn run() {
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "show" => {
+                        let state = app.state::<DesktopConfig>();
+                        state.was_visible_before_break.store(true, Ordering::SeqCst);
                         if let Some(window) = app.get_webview_window("main") {
+                            let _ = window.set_skip_taskbar(false);
                             let _ = window.show();
                             let _ = window.unminimize();
                             let _ = window.set_focus();
@@ -172,7 +231,10 @@ pub fn run() {
                     } = event
                     {
                         let app = tray.app_handle();
+                        let state = app.state::<DesktopConfig>();
+                        state.was_visible_before_break.store(true, Ordering::SeqCst);
                         if let Some(window) = app.get_webview_window("main") {
+                            let _ = window.set_skip_taskbar(false);
                             let _ = window.show();
                             let _ = window.unminimize();
                             let _ = window.set_focus();
